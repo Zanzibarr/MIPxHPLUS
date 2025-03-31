@@ -2,7 +2,6 @@
 
 #include <numeric>  // std::accumulate
 #include <set>
-#include <vector>
 
 #if HPLUS_INTCHECK == 0
 #define INTCHECK_PQ false
@@ -476,6 +475,7 @@ void rankooh::build_cpx_model(CPXENVptr& cpxenv, CPXLPptr& cpxlp, hplus::instanc
     }
 
     // veg(a, b) + veg(b, c) <= veg(a, c) (V.E.G.)
+    // TODO: Try adding those as lazy constraints
     for (const auto& [a, b, c] : triangles_list) {
         ind_c8[0] = get_veg_idx(a, b);
         val_c8[0] = 1;
@@ -567,7 +567,10 @@ void rankooh::store_cpx_sol(CPXENVptr& cpxenv, CPXLPptr& cpxlp, hplus::instance&
                 break;
             }
         }
-        if (set_zero) plan[act_i_cpx] = 0;
+        if (set_zero) {
+            ASSERT_LOG(log, !(plan[act_i_cpx] > HPLUS_CPX_INT_ROUNDING && inst.actions[inst.act_cpxtoidx[act_i_cpx]].cost != 0));
+            plan[act_i_cpx] = 0;
+        }
     }
 
     // convert to std collections for easier parsing
