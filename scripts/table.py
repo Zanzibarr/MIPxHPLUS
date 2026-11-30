@@ -9,6 +9,10 @@ Comparison table: category + time-bracket rows (or per-family rows with
 --by-family), model metric columns. First file is the baseline.
 Default metrics: Nodes + Time, with significance tests ('*' prefix means
 p < PVALUE). --metric compares a single custom column instead (no tests).
+--brackets overrides the lower edges of the time brackets (e.g. 1 10 100).
+--latex prints the tabular instead (one column group per model, significant
+entries in bold, the bracket of the instances unsolved by all runs omitted);
+--cols selects and orders the columns of each group (default: Solved Time Nodes).
 """
 
 import argparse
@@ -150,6 +154,78 @@ def print_table(df: pl.DataFrame) -> None:
         print("  ".join(v.rjust(w) for v, w in zip(row, col_widths)))
 
 
+def _latex_cell(v) -> str:
+    v = f"{v:.3f}" if isinstance(v, float) else str(v)
+    return f"\\textbf{{{v[1:]}}}" if v.startswith("*") else v
+
+
+def _latex_category(name: str) -> str:
+    return f"${name}$" if name.startswith("[") else name
+
+
+def print_latex(
+    df: pl.DataFrame, models: list[str], cols: list[str]
+) -> None:
+    """Tabular with Category and Count, then one column group per model.
+
+    cols: ordered columns of each group, among "Solved" and the metrics.
+    """
+    n, k = len(models), len(cols)
+
+    def _name(c: str) -> str:
+        return c.replace("_", "\\_")
+
+    base_hdr = [
+        "Solved" if c == "Solved" else "Time (s)" if c == "Time" else _name(c)
+        for c in cols
+    ]
+    rel_hdr = [
+        "$\\Delta$ Solved" if c == "Solved" else f"{_name(c)} (rel.)" for c in cols
+    ]
+    groups = " & ".join(f"\\multicolumn{{{k}}}{{c}}{{{m}}}" for m in models)
+    rules = " ".join(
+        f"\\cmidrule(lr){{{3 + k * i}-{2 + k * (i + 1)}}}" for i in range(n)
+    )
+    lines = [
+        f"\\begin{{tabular}}{{lr{(' ' + 'r' * k) * n}}}",
+        "\\toprule",
+        f" & & {groups} \\\\",
+        rules,
+        "Category & Count & " + " & ".join(base_hdr + rel_hdr * (n - 1)) + " \\\\",
+        "\\midrule",
+    ]
+    base = models[0]
+    in_brackets = False
+    for row in df.to_dicts():
+        cat = row["Category"]
+        if cat == au.BRACKET_LABELS[-1]:  # unsolved by all runs
+            continue
+        if cat.startswith("[") and not in_brackets:
+            lines.append("\\midrule")
+            in_brackets = True
+        vals = [row["Count"]]
+        vals += [
+            row[f"Solved({base})"] if c == "Solved" else row[f"SGM_{c}({base})"]
+            for c in cols
+        ]
+        for model in models[1:]:
+            vals += [
+                row[f"ΔSolved({model})"] if c == "Solved" else row[f"{c}_ratio({model})"]
+                for c in cols
+            ]
+        cells = " & ".join(_latex_cell(v) for v in vals)
+        lines.append(f"{_latex_category(cat)} & {cells} \\\\")
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    print("\n".join(lines))
+
+
+def set_brackets(edges: list[float]) -> None:
+    """Override the lower edges of the time brackets (before prepare_data)."""
+    au.TIME_BRACKETS = sorted(edges)
+    au.BRACKET_LABELS = au._bracket_labels()
+    au.GROUP_ORDER = ["all", "solvable", "all-solvable"] + au.BRACKET_LABELS
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Comparison table by category and time bracket."
@@ -177,9 +253,30 @@ def main() -> None:
         action="store_true",
         help="Rows per problem family instead of category/bracket",
     )
+    parser.add_argument(
+        "--brackets",
+        nargs="+",
+        type=float,
+        default=None,
+        metavar="T",
+        help=f"Lower edges of the time brackets (default: {' '.join(map(str, au.TIME_BRACKETS))})",
+    )
+    parser.add_argument(
+        "--latex", action="store_true", help="Print a LaTeX tabular instead"
+    )
+    parser.add_argument(
+        "--cols",
+        nargs="+",
+        default=None,
+        metavar="C",
+        help="--latex only: ordered columns of each model group, among Solved and "
+        "the metrics (default: Solved Time, then the other metric)",
+    )
     args = parser.parse_args()
 
     set_time_limit(args.time_limit, cap_unsolved=not args.raw_time)
+    if args.brackets:
+        set_brackets(args.brackets)
     aliases = resolve_aliases(args.files, args.aliases)
     extra = [args.metric] if args.metric else None
     data = prepare_data(
@@ -187,14 +284,17 @@ def main() -> None:
     )
 
     compute = compute_problem_stats if args.by_family else compute_stats
-    if args.metric:
-        result = compute(
-            data, aliases, metrics=(args.metric, "Time"), test_significance=False
-        )
-    else:
-        result = compute(data, aliases)
+    metrics = (args.metric, "Time") if args.metric else ("Nodes", "Time")
+    result = compute(data, aliases, metrics=metrics, test_significance=not args.metric)
 
-    print_table(result)
+    if args.latex:
+        cols = args.cols or ["Solved", "Time"] + [m for m in metrics if m != "Time"]
+        bad = [c for c in cols if c != "Solved" and c not in metrics]
+        if bad:
+            parser.error(f"--cols: unknown column(s) {bad}, use Solved {' '.join(metrics)}")
+        print_latex(result, aliases, cols)
+    else:
+        print_table(result)
 
 
 if __name__ == "__main__":
