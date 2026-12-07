@@ -307,7 +307,8 @@ class Solver {
         std::vector<double> lmcut_initial_hmax_values;  // For VDM
         std::vector<double> lmcut_pcf_hmax;             // hmax_values[pcf[act]]
         std::vector<double> lmcut_reduced_costs;
-        std::unordered_set<unsigned int> lmcut_goal_section;  // Persistent V* for GZD
+        BinarySet lmcut_goal_section;                   // Persistent V* for GZD (capacity n)
+        std::vector<unsigned int> lmcut_pre_in_pregoal;  // Per cut: number of preconditions of each action in the pre-goal section
 
         // Max-flow landmarks data (depends only on the instance: built once per thread, then copied at each separation)
         // Nodes: [0, n) facts, n source, n+1 sink, [n+2, n+2+m) one dummy node per action (pcf -> dummy -> effects)

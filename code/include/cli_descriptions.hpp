@@ -57,7 +57,7 @@ constexpr std::string def_lmcut_min = "c";
 constexpr std::string def_lmcut_opt = "ef";
 
 // Primal Heuristic
-constexpr std::string def_primal_heur = "gha";
+constexpr std::string def_primal_heur = "ghac";
 
 // Cut separators
 constexpr std::string def_cand_cuts = "lmcut-c";

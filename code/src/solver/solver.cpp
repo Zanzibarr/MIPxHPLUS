@@ -1,6 +1,7 @@
 #include "solver.hpp"
 
 #include <cassert>
+#include <cmath>  // std::llround
 #include <exception>
 #include <fstream>
 #include <logger.hxx>
@@ -132,7 +133,7 @@ void Solver::show() {
             for (auto act_i : global_.solution) {
                 file << std::format("({})\n", inst_.actions_names[act_i]);
             }
-            file << std::format("; cost = {} ({} cost)", static_cast<int>(best_incumbent), inst_.unit_costs ? "unit" : "general");
+            file << std::format("; cost = {} ({} cost)", std::llround(best_incumbent), inst_.unit_costs ? "unit" : "general");
         }
     }
     logger_ << stats_.stats_report_to_str();

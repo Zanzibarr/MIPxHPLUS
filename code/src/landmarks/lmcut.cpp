@@ -189,9 +189,9 @@ auto Solver::lmcut_hmax_gzd_(const std::vector<unsigned int>& preconditions) -> 
         if (is_gr_strict_double(local_.lmcut_hmax_values[pre], hmax)) {
             hmax = local_.lmcut_hmax_values[pre];
             pcf = static_cast<int>(pre);
-            pcf_in_zone = local_.lmcut_goal_section.contains(pre);
+            pcf_in_zone = local_.lmcut_goal_section[pre];
         } else if (is_same_double(hmax, local_.lmcut_hmax_values[pre])) {
-            const bool pre_in_zone{local_.lmcut_goal_section.contains(pre)};
+            const bool pre_in_zone{local_.lmcut_goal_section[pre]};
             if (pre_in_zone && !pcf_in_zone) {
                 pcf = static_cast<int>(pre);
                 pcf_in_zone = true;
@@ -237,10 +237,10 @@ auto Solver::lmcut_hmax_gzd_bd_(const std::vector<unsigned int>& preconditions) 
         if (is_gr_strict_double(local_.lmcut_hmax_values[pre], hmax)) {
             hmax = local_.lmcut_hmax_values[pre];
             pcf = static_cast<int>(pre);
-            pcf_in_zone = local_.lmcut_goal_section.contains(pre);
+            pcf_in_zone = local_.lmcut_goal_section[pre];
             pcf_is_border = is_border(pre);
         } else if (is_same_double(hmax, local_.lmcut_hmax_values[pre])) {
-            const bool pre_in_zone{local_.lmcut_goal_section.contains(pre)};
+            const bool pre_in_zone{local_.lmcut_goal_section[pre]};
             const bool pre_is_border{is_border(pre)};
             // GZD: prefer pre if it's in V* and current pcf is not
             if (pre_in_zone && !pcf_in_zone) {
@@ -263,7 +263,11 @@ void Solver::lmcut_init_() {
     local_.lmcut_initial_hmax_values = std::vector<double>(inst_.n, std::numeric_limits<double>::infinity());
     local_.lmcut_pcf_hmax = std::vector<double>(inst_.m);
     local_.lmcut_reduced_costs = std::vector<double>(inst_.m);
-    local_.lmcut_goal_section.clear();
+    if (local_.lmcut_goal_section.capacity() != inst_.n) {
+        local_.lmcut_goal_section = BinarySet(inst_.n);
+    } else {
+        local_.lmcut_goal_section.clear();
+    }
 
     for (unsigned int i = 0; i < inst_.m; i++) {
         if (inst_.actions[i].pre_sparse.empty()) {
@@ -325,15 +329,18 @@ void Solver::lmcut_update_and_enqueue_effects_values_(priority_queue<double>& qu
 }
 
 void Solver::lmcut_compute_goal_section_(const lmcut_hmax_function& hmax) {
-    std::unordered_set<unsigned int> goal_section;
+    // Built in place (bit sets instead of hash sets: same facts, same visiting order)
     std::deque<int> queue;
 
     // Simulate a 0-cost action with precondition the goal state -> set its pcf as starting goal_section
+    // (GZD reads the previous V* here, so it is reset only after this call)
     int goal_pcf{(this->*hmax)(global_.goal_sparse).first};
-    goal_section.insert(static_cast<unsigned int>(goal_pcf));
+    auto& goal_section = local_.lmcut_goal_section;
+    goal_section.clear();
+    goal_section.add(static_cast<unsigned int>(goal_pcf));
     queue.push_back(goal_pcf);
 
-    std::unordered_set<unsigned int> explored;
+    BinarySet explored(inst_.m);
 
     // Compute the goal section
     while (!queue.empty()) {
@@ -342,24 +349,21 @@ void Solver::lmcut_compute_goal_section_(const lmcut_hmax_function& hmax) {
 
         for (const auto& act_i : global_.act_with_eff[static_cast<size_t>(fact)]) {
             // If I already explored this action or if it has no pcf, skip...
-            if (explored.contains(act_i) || local_.lmcut_pcf[act_i] == -1) {
+            if (explored[act_i] || local_.lmcut_pcf[act_i] == -1) {
                 continue;
             }
 
-            explored.insert(act_i);
+            explored.add(act_i);
 
             // If it is a 0 reduced-cost (non-initial) action, than its pcf is also in the goal zone
             // non-initial check: I cannot add to the queue the source node, since no action could ever achieve it
             if (is_lw_or_eq_double(local_.lmcut_reduced_costs[act_i], 0) && local_.lmcut_pcf[act_i] != static_cast<int>(inst_.n)) {
-                if (!goal_section.contains(static_cast<unsigned int>(local_.lmcut_pcf[act_i]))) {
-                    goal_section.insert(static_cast<unsigned int>(local_.lmcut_pcf[act_i]));
+                if (goal_section.add(static_cast<unsigned int>(local_.lmcut_pcf[act_i]))) {
                     queue.push_back(local_.lmcut_pcf[act_i]);
                 }
             }
         }
     }
-
-    local_.lmcut_goal_section = goal_section;
 }
 
 void Solver::lmcut_update_hmax_values_(const std::vector<unsigned int>& changed_actions, const lmcut_hmax_function& hmax) {
@@ -412,18 +416,26 @@ auto Solver::lmcut_compute_cut_(const lmcut_hmax_function& hmax, char minimizati
     // Compute the pre_goal section and the cut
     std::vector<unsigned int> cut;
     BinarySet pre_goal_section(inst_.n);
-    std::unordered_set<unsigned int> explored;
+    BinarySet explored(inst_.m);
     std::deque<int> queue;
 
-    const auto& lmcut_opt = params_.get<cli_desc::lmcut_opt, std::string>();
+    // 'c' needs the actions with a precondition outside the pre-goal section: count, while the pre-goal section is expanded, how many
+    // preconditions of each action are in it (each pre-goal fact is dequeued exactly once), instead of testing every action afterwards
+    const bool count_pre{minimization == 'c'};
+    auto& pre_in_pregoal = local_.lmcut_pre_in_pregoal;
+    if (count_pre) {
+        pre_in_pregoal.assign(inst_.m, 0);
+    }
+
+    const bool use_e{params_.get<cli_desc::lmcut_opt, std::string>().find('e') != std::string::npos};
     const auto& check_update_cut_pregoal = [&](unsigned int act_i) -> void {
-        explored.insert(act_i);
+        explored.add(act_i);
 
         if (is_gr_strict_double(local_.lmcut_reduced_costs[act_i], 0)) {
-            if (lmcut_opt.find('e') == std::string::npos) {
+            if (!use_e) {
                 bool added = false;
                 for (const auto& eff : inst_.actions[act_i].eff_sparse) {
-                    if (local_.lmcut_goal_section.contains(eff)) {
+                    if (local_.lmcut_goal_section[eff]) {
                         if (added) {
                             continue;
                         }
@@ -452,7 +464,7 @@ auto Solver::lmcut_compute_cut_(const lmcut_hmax_function& hmax, char minimizati
                 // Done as a separate pass so that if we return early, no facts are incorrectly added
                 // to pre_goal_section.
                 for (const auto& eff : inst_.actions[act_i].eff_sparse) {
-                    if (local_.lmcut_goal_section.contains(eff)) {
+                    if (local_.lmcut_goal_section[eff]) {
                         cut.push_back(act_i);
                         return;
                     }
@@ -469,7 +481,7 @@ auto Solver::lmcut_compute_cut_(const lmcut_hmax_function& hmax, char minimizati
 
         } else {
             for (const auto& eff : inst_.actions[act_i].eff_sparse) {
-                myassert(!local_.lmcut_goal_section.contains(eff), "0-cost action crosses pre-goal/goal partition");
+                myassert(!local_.lmcut_goal_section[eff], "0-cost action crosses pre-goal/goal partition");
                 if (!pre_goal_section[eff]) {
                     pre_goal_section.add(eff);
                     queue.push_back(static_cast<int>(eff));
@@ -487,7 +499,10 @@ auto Solver::lmcut_compute_cut_(const lmcut_hmax_function& hmax, char minimizati
         queue.pop_front();
 
         for (const auto& act_i : global_.act_with_pre[static_cast<unsigned int>(fact)]) {
-            if (local_.lmcut_pcf[act_i] != fact || explored.contains(act_i) || bs_contains(pre_goal_section, inst_.actions[act_i].eff_sparse)) {
+            if (count_pre) {
+                ++pre_in_pregoal[act_i];
+            }
+            if (local_.lmcut_pcf[act_i] != fact || explored[act_i] || bs_contains(pre_goal_section, inst_.actions[act_i].eff_sparse)) {
                 continue;
             }
             check_update_cut_pregoal(act_i);
@@ -504,7 +519,9 @@ auto Solver::lmcut_compute_cut_(const lmcut_hmax_function& hmax, char minimizati
     if (minimization == 'c') {
         std::vector<unsigned int> unapplicable_actions;
         for (unsigned int act_i = 0; act_i < inst_.m; act_i++) {
-            if (!bs_contains(pre_goal_section, inst_.actions[act_i].pre_sparse)) {
+            myassert((pre_in_pregoal[act_i] == inst_.actions[act_i].pre_sparse.size()) == bs_contains(pre_goal_section, inst_.actions[act_i].pre_sparse),
+                     "Wrong count of preconditions in the pre-goal section");
+            if (pre_in_pregoal[act_i] < inst_.actions[act_i].pre_sparse.size()) {
                 unapplicable_actions.push_back(act_i);
             }
         }

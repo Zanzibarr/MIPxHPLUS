@@ -114,17 +114,11 @@ auto Solver::check_landmark_(const BinarySet& landmark) -> bool {
 // Drops from the cut-set the actions with a precondition outside the pre-goal section V (reachable_state): L_p = {a | pre(a) subset of V, add(a)
 // intersects G}
 void Solver::landmark_minimalization_greedy_(std::vector<unsigned int>& landmark, const BinarySet& reachable_state) {
-    std::unordered_set<unsigned int> removed;
-    for (const auto& act_i : landmark) {
-        // If an action in the landmark has a precondition that's outside of the pre_goal section, then simply changing that pcf would remove this
-        // action from the landmark (while the rest of the graph remains unchanged: given that the pcf is not in the pre_goal, the pre_goal won't be
-        // expanded by using this pcf instead... moreover the goal section cannot change, since this can't be a 0-cost action, otherwise the pcf
-        // would be in the goal section too, and this action wouldn't be in the landmark)
-        if (!bs_contains(reachable_state, inst_.actions[act_i].pre_sparse)) {
-            removed.insert(act_i);
-        }
-    }
-    std::erase_if(landmark, [&removed](const auto& elem) { return removed.contains(elem); });
+    // If an action in the landmark has a precondition that's outside of the pre_goal section, then simply changing that pcf would remove this
+    // action from the landmark (while the rest of the graph remains unchanged: given that the pcf is not in the pre_goal, the pre_goal won't be
+    // expanded by using this pcf instead... moreover the goal section cannot change, since this can't be a 0-cost action, otherwise the pcf
+    // would be in the goal section too, and this action wouldn't be in the landmark)
+    std::erase_if(landmark, [&](const auto act_i) { return !bs_contains(reachable_state, inst_.actions[act_i].pre_sparse); });
 }
 
 // Greedy minimal landmark (Algorithm 1, lines 5-8) - Salvagnin, Zanella: "MIP Formulations for Delete-Free AI Planning"
@@ -137,7 +131,10 @@ void Solver::landmark_minimalization_(std::vector<unsigned int>& landmark, const
     // Watch lists
     std::vector<unsigned int> watch_pre(inst_.m + 1, inst_.n);  // Watch precondition of each action (as default we use a non-existant fact)
     std::vector<std::vector<unsigned int>> watching(inst_.n);   // List of actions that are watching each fact
-    std::unordered_set<unsigned int> to_remove;
+    BinarySet to_remove(inst_.m);
+    // Reused for every landmark action
+    std::vector<unsigned int> new_effects;
+    std::queue<unsigned int> eff_queue;
 
     const unsigned int goal_act = inst_.m;
 
@@ -213,7 +210,7 @@ void Solver::landmark_minimalization_(std::vector<unsigned int>& landmark, const
 
         // If the effects of this action won't change the reachable state, just apply it
         if (bs_contains(reachable_state, action.eff_sparse)) {
-            to_remove.insert(act_i);
+            to_remove.add(act_i);
             continue;
         }
 
@@ -230,15 +227,15 @@ void Solver::landmark_minimalization_(std::vector<unsigned int>& landmark, const
 
         // If the action is unreachable, then it won't change the set of reachable facts -> I can remove it
         if (!action.pre_sparse.empty() && !reachable_state[watch_pre[act_i]]) {
-            to_remove.insert(act_i);
+            to_remove.add(act_i);
             continue;
         }
 
         // Here the action is reachable and it has new effects
-        std::vector<unsigned int> new_effects;
+        new_effects.clear();
+        eff_queue = {};
 
         // Look at the chain-effects of each effect
-        std::queue<unsigned int> eff_queue;
         for (const auto& eff : action.eff_sparse) {
             if (reachable_state[eff]) {
                 continue;
@@ -302,10 +299,10 @@ void Solver::landmark_minimalization_(std::vector<unsigned int>& landmark, const
         }
         // Otherwise we can remove this action from the landmark
         else {
-            to_remove.insert(act_i);
+            to_remove.add(act_i);
         }
     }
 
     // Compute the landmark as the set of actions that are unused, but not in the extension
-    std::erase_if(landmark, [&to_remove](const auto& elem) { return to_remove.contains(elem); });
+    std::erase_if(landmark, [&to_remove](const auto elem) { return to_remove[elem]; });
 }
