@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <limits.hxx>
 #include <new>
 
@@ -246,27 +247,32 @@ void Solver::hplus_build_base_model_() {
     // Equation 3 - Feyzbakhsh Rankooh, Rintanen: "Efficient Computation and Informative Estimation of h+ by Integer and Linear Programming"
     // Equation 4 - Salvagnin, Zanella: "MIP Formulations for Delete-Free AI Planning"
     // sum_{a in A_{p->q}} z_{a,q} <= y_p
+    // Only the non-empty rows: for each q, the pairs (p, z_{a,q}) with a in A_{->q} and p in pre(a), grouped by p.
+    // Same rows, in the same order (p ascending, achievers in act_with_eff[q] order), as the loop over all (q, p) pairs.
+    std::vector<std::pair<unsigned int, int>> pre_z;
     for (unsigned int fact_q = 0; fact_q < inst_.n; fact_q++) {
-        for (unsigned int fact_p = 0; fact_p < inst_.n; fact_p++) {
+        pre_z.clear();
+        for (const auto& act_i : global_.act_with_eff[fact_q]) {
+            const int z_idx = get_fa_idx(act_i, sorted_find(inst_.actions[act_i].eff_sparse, fact_q));
+            for (const auto& fact_p : inst_.actions[act_i].pre_sparse) {
+                pre_z.emplace_back(fact_p, z_idx);
+            }
+        }
+        std::stable_sort(pre_z.begin(), pre_z.end(), [](const auto& l, const auto& r) { return l.first < r.first; });
+        for (size_t i = 0; i < pre_z.size();) {
+            const unsigned int fact_p = pre_z[i].first;
             nnz = 0;
             ind[nnz] = get_var_idx(fact_p);
             val[(nnz++)] = -1;
-            for (const auto& act_i : global_.act_with_eff[fact_q]) {
-                if (!sorted_contains(inst_.actions[act_i].pre_sparse, fact_p)) {
-                    continue;
-                }
-                unsigned int var_count = sorted_find(inst_.actions[act_i].eff_sparse, fact_q);
-                ind[nnz] = get_fa_idx(act_i, var_count);
+            for (; i < pre_z.size() && pre_z[i].first == fact_p; i++) {
+                ind[nnz] = pre_z[i].second;
                 val[(nnz++)] = 1;
             }
-            // if nnz == 1 than we have -y_p <= 0 (A_{p->q} is empty), hence it's always true, we can ignore this constraint
-            if (nnz != 1) {
-                stats_.counter_inc<"n_const_base">();
-                call_cplex(CPXaddrows(global_.hplus_env, global_.hplus_lp, 0, 1, static_cast<int>(nnz), &rhs_0, &sense_l, &begin, ind.data(),
-                                      val.data(), nullptr, nullptr));
-            }
-            stopcheck();
+            stats_.counter_inc<"n_const_base">();
+            call_cplex(CPXaddrows(global_.hplus_env, global_.hplus_lp, 0, 1, static_cast<int>(nnz), &rhs_0, &sense_l, &begin, ind.data(),
+                                  val.data(), nullptr, nullptr));
         }
+        stopcheck();
     }
     ind.resize(2);
     val.resize(2);

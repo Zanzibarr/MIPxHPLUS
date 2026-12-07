@@ -1,6 +1,17 @@
 #include "cli_descriptions.hpp"
 #include "solver.hpp"
 
+namespace {
+// std::getline that also drops a trailing '\r', so that SAS files with Windows (CRLF) line endings are read like LF ones
+auto read_line(std::istream& in, std::string& line) -> std::istream& {
+    std::getline(in, line);
+    if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+    }
+    return in;
+}
+}  // namespace
+
 void Solver::read_instance_() {
     const std::string& input_file = params_.get<cli_desc::input, std::string>();
     std::ifstream file(input_file.c_str(), std::ifstream::in);
@@ -11,37 +22,37 @@ void Solver::read_instance_() {
     std::string line;
 
     // * version section
-    std::getline(file, line);  // begin_version
+    read_line(file, line);  // begin_version
     if (line != "begin_version") {
         logger_[FATAL] << "Corrupted file: missing <begin_version>";
     }
-    std::getline(file, line);  // version_number (ignored)
+    read_line(file, line);  // version_number (ignored)
     if (!isint(line)) {
         logger_[FATAL] << "Corrupted file: <version_number> is not an integer";
     }
-    std::getline(file, line);  // end_version
+    read_line(file, line);  // end_version
     if (line != "end_version") {
         logger_[FATAL] << "Corrupted file: missing <end_version>";
     }
 
     // * metric section
-    std::getline(file, line);  // begin_metric
+    read_line(file, line);  // begin_metric
     if (line != "begin_metric") {
         logger_[FATAL] << "Corrupted file: missing <begin_metric>";
     }
-    std::getline(file, line);  // metric
+    read_line(file, line);  // metric
     if (!isint(line, 0, 1)) {
         logger_[FATAL] << "Corrupted file: <metric> is not 0 or 1";
     }
     inst_.unit_costs = stoi(line) == 0;
-    std::getline(file, line);  // end_metric
+    read_line(file, line);  // end_metric
     if (line != "end_metric") {
         logger_[FATAL] << "Corrupted file: missing <end_metric>";
     }
 
     // * variables section
     logger_[WARNING] << "Ignoring axiom layers";
-    std::getline(file, line);  // number of variables
+    read_line(file, line);  // number of variables
     if (!isint(line, 0)) {
         logger_[FATAL] << "Corrupted file: number of variables is not a positive integer";
     }
@@ -50,25 +61,25 @@ void Solver::read_instance_() {
     std::vector<int> var_ranges = std::vector<int>(num_variables);
     for (unsigned int var_i = 0; var_i < num_variables; var_i++) {
         // process each variable
-        std::getline(file, line);  // begin_variable
+        read_line(file, line);  // begin_variable
         if (line != "begin_variable") {
             logger_[FATAL] << "Corrupted file: missing <begin_variable>";
         }
-        std::getline(file, line);  // variable name (ignored)
-        std::getline(file, line);  // axiom layer (ignored)
+        read_line(file, line);  // variable name (ignored)
+        read_line(file, line);  // axiom layer (ignored)
         if (line != "-1") {
             logger_[FATAL] << "Axiom layer is not -1, this software is not made for this instance";
         }
-        std::getline(file, line);  // range of variable
+        read_line(file, line);  // range of variable
         if (!isint(line, 0)) {
             logger_[FATAL] << "Corrupted file: range of variable is not a positive integer";
         }
         const int range{stoi(line)};
         var_ranges[var_i] = range;
         for (int j = 0; j < range; j++) {
-            std::getline(file, line);  // name for variable value (ignored)
+            read_line(file, line);  // name for variable value (ignored)
         }
-        std::getline(file, line);  // end_variable
+        read_line(file, line);  // end_variable
         if (line != "end_variable") {
             logger_[FATAL] << "Corrupted file: missing <end_variable>";
         }
@@ -76,18 +87,18 @@ void Solver::read_instance_() {
 
     // * mutex section (ignored)
     logger_[WARNING] << "Ignoring mutex section";
-    std::getline(file, line);  // number of mutex groups
+    read_line(file, line);  // number of mutex groups
     if (!isint(line, 0)) {
         logger_[FATAL] << "Corrupted file: number of mutex groups is not a positive integer";
     }
     const unsigned int nmgroups{static_cast<unsigned int>(stoi(line))};
     for (unsigned int i = 0; i < nmgroups; i++) {
-        std::getline(file, line);  // begin_mutex_group
+        read_line(file, line);  // begin_mutex_group
         if (line != "begin_mutex_group") {
             logger_[FATAL] << "Corrupted file: missing <begin_mutex_group>";
         }
         while (line != "end_mutex_group") {
-            if (!std::getline(file, line)) {  // reach end_mutex_group (ignore all content)
+            if (!read_line(file, line)) {  // reach end_mutex_group (ignore all content)
                 logger_[FATAL] << "Corrupted file: reached end of file before an <end_mutex_group>";
             }
             if (line == "begin_state") {
@@ -97,31 +108,31 @@ void Solver::read_instance_() {
     }
 
     // * initial state section
-    std::getline(file, line);  // begin_state
+    read_line(file, line);  // begin_state
     if (line != "begin_state") {
         logger_[FATAL] << "Corrupted file: missing <begin_state>";
     }
     std::vector<int> tmp_istate(num_variables);
     for (unsigned int var_i = 0; var_i < num_variables; var_i++) {
-        std::getline(file, line);  // initial value of var_i
+        read_line(file, line);  // initial value of var_i
         if (!isint(line, 0, static_cast<long long>(var_ranges[var_i]) - 1)) {
             logger_[FATAL] << "Corrupted file: invalid value for variable in initial state";
         }
         const int val{stoi(line)};
         tmp_istate[var_i] = val;
     }
-    std::getline(file, line);  // end_state
+    read_line(file, line);  // end_state
     if (line != "end_state") {
         logger_[FATAL] << "Corrupted file: missing <end_state>";
     }
 
     // * goal state section
-    std::getline(file, line);  // begin_goal
+    read_line(file, line);  // begin_goal
     if (line != "begin_goal") {
         logger_[FATAL] << "Corrupted file: missing <begin_goal>";
     }
     std::vector<int> tmp_goal(num_variables, -1);
-    std::getline(file, line);  // number of goals
+    read_line(file, line);  // number of goals
     if (!isint(line, 0, static_cast<long long>(num_variables))) {
         logger_[FATAL] << "Corrupted file: invalid number of goals";
     }
@@ -129,7 +140,7 @@ void Solver::read_instance_() {
     for (unsigned int _ = 0; _ < ngoals; _++) {
         // parsing each goal
         std::vector<std::string> tokens;
-        std::getline(file, line);  // pair 'variable goal'
+        read_line(file, line);  // pair 'variable goal'
         tokens = split_string(line, ' ');
         if (tokens.size() != 2) {
             logger_[FATAL] << "Corrupted file: expected pair variable goal";
@@ -144,14 +155,14 @@ void Solver::read_instance_() {
         const int value{stoi(tokens[1])};
         tmp_goal[var] = value;
     }
-    std::getline(file, line);  // end_goal
+    read_line(file, line);  // end_goal
     if (line != "end_goal") {
         logger_[FATAL] << "Corrupted file: missing <end_goal>";
     }
 
     // * operator (actions) section
     logger_[WARNING] << "Ignoring effect conditions";
-    std::getline(file, line);  // n_act
+    read_line(file, line);  // n_act
     if (!isint(line, 0)) {
         logger_[FATAL] << "Corrupted file: number of actions is not a positive integer";
     }
@@ -173,13 +184,13 @@ void Solver::read_instance_() {
         // process each action
         pre_touched.clear();
         eff_touched.clear();
-        std::getline(file, line);  // begin_operator
+        read_line(file, line);  // begin_operator
         if (line != "begin_operator") {
             logger_[FATAL] << "Corrupted file: missing <begin_operator>";
         }
-        std::getline(file, line);  // symbolic action name
+        read_line(file, line);  // symbolic action name
         std::string name{std::move(line)};
-        std::getline(file, line);  // number of prevail conditions
+        read_line(file, line);  // number of prevail conditions
         if (!isint(line, 0, static_cast<long long>(num_variables))) {
             logger_[FATAL] << "Corrupted file: invalid number of prevail conditions for action";
         }
@@ -187,7 +198,7 @@ void Solver::read_instance_() {
         tmp_act_pre[act_i].reserve(n_pre);
         for (unsigned int pre_i = 0; pre_i < n_pre; pre_i++) {
             // parsing each prevail condition
-            std::getline(file, line);  // pair 'variable value'
+            read_line(file, line);  // pair 'variable value'
             tokens = split_string(line, ' ');
             if (tokens.size() != 2) {
                 logger_[FATAL] << "Corrupted file: expected pair variable value";
@@ -203,7 +214,7 @@ void Solver::read_instance_() {
             act_pre[var] = value;
             insert_sorted(pre_touched, var);
         }
-        std::getline(file, line);  // number of effects
+        read_line(file, line);  // number of effects
         if (!isint(line, 0)) {
             logger_[FATAL] << "Corrupted file: number of effects is not a positive integer";
         }
@@ -211,7 +222,7 @@ void Solver::read_instance_() {
         tmp_act_eff[act_i].reserve(n_eff);
         for (unsigned int eff_i = 0; eff_i < n_eff; eff_i++) {
             // parsing each effect
-            std::getline(file, line);  // effect line
+            read_line(file, line);  // effect line
             tokens = split_string(line, ' ');
             if (tokens.size() != 4) {
                 logger_[FATAL] << "This program won't handle effect conditions";  // not expecting effect conditions
@@ -238,7 +249,7 @@ void Solver::read_instance_() {
             act_eff[var] = eff_val;
             insert_sorted(eff_touched, var);
         }
-        std::getline(file, line);  // action cost
+        read_line(file, line);  // action cost
         if (!isint(line, 0)) {
             logger_[FATAL] << "Corrupted file: action cost is not a positive integer";
         }
@@ -246,7 +257,7 @@ void Solver::read_instance_() {
         if (!inst_.unit_costs) {
             cost = static_cast<unsigned int>(stoi(line));
         }
-        std::getline(file, line);  // end_operator
+        read_line(file, line);  // end_operator
         if (line != "end_operator") {
             logger_[FATAL] << "Corrupted file: missing <end_operator>";
         }

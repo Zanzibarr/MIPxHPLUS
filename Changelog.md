@@ -18,6 +18,20 @@ _To see info about this project, please refer to the [Readme](Readme.md)._
 <!-- ### :rocket: Performance Improvements -->
 
 
+## [4.3.5] - 2026/12/07
+<!-- ### :warning: Known issues -->
+<!-- ### :ballot_box_with_check: Fixed -->
+### :heavy_exclamation_mark: Changed
+- Base model: optimized build implementation by pre-filtering empty rows
+- Dominated action: optimized lookup implementation by compacting list of possible dominated actions
+- Switched to "ghac" as default primal heuristic for warm start
+<!-- ### :heavy_plus_sign: Added -->
+<!-- ### :x: Removed -->
+### :curly_loop: Other
+- Minor implementation optimizations
+<!-- ### :rocket: Performance Improvements -->
+
+
 ## [4.3.4] - 2026/11/24
 <!-- ### :warning: Known issues -->
 ### :ballot_box_with_check: Fixed

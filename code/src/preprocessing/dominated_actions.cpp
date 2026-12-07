@@ -99,10 +99,18 @@ auto Solver::prep_dominated_actions_(std::vector<std::vector<unsigned int>>& lan
             continue;
         }
 
-        for (const auto& dominant_act : act_with_eff[local_idx[best_fact]]) {
-            // act_with_eff/rem_act are snapshots from before this loop started, so actions eliminated by earlier
-            // iterations of this same pass can still show up here and must be skipped explicitly
-            if (dominant_act == dominated_act || global_.eliminated_actions[dominant_act]) {
+        // Actions eliminated by earlier iterations of this same pass still sit in the candidate lists (snapshots taken before the loop). On tasks
+        // where most actions are dominated, skipping them is almost all the work (agricola-sat18 p10: 4.8e9 candidate visits, 98% of them
+        // eliminated actions), so a list is compacted, keeping its order, once a scan finds it mostly made of them: each entry is removed at most
+        // once, and the order (hence the dominant found, and the outcome) is the same as without compaction
+        auto& candidates = act_with_eff[local_idx[best_fact]];
+        std::size_t skipped{0};
+        for (const auto dominant_act : candidates) {
+            if (global_.eliminated_actions[dominant_act]) {
+                ++skipped;
+                continue;
+            }
+            if (dominant_act == dominated_act) {
                 continue;
             }
             if (!eff_contains_wlim(dominant_act, dominated_act)) {
@@ -118,6 +126,9 @@ auto Solver::prep_dominated_actions_(std::vector<std::vector<unsigned int>>& lan
             global_.eliminated_actions.add(dominated_act);
             dominated_count++;
             break;
+        }
+        if (2 * skipped > candidates.size()) {
+            std::erase_if(candidates, [this](const auto act) { return global_.eliminated_actions[act]; });
         }
     }
 
