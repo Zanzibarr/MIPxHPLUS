@@ -29,7 +29,8 @@ _To see info about this project, please refer to the [Readme](Readme.md)._
 <!-- ### :x: Removed -->
 ### :curly_loop: Other
 - Minor implementation optimizations
-<!-- ### :rocket: Performance Improvements -->
+### :rocket: Performance Improvements
+- default model performace change: 2% faster, no change in nodes
 
 
 ## [4.3.4] - 2026/11/24
