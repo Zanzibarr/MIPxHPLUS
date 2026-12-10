@@ -19,5 +19,27 @@ void Solver::hplus_separate_relax_lmcut_cut_(CPXCALLBACKCONTEXTptr context, char
     auto _sep_timer = scoped_timer("relax_lm_sep");
     const auto& [found, landmarks] = lmcut_relax_separation_(local_.relax_xstar, &Solver::lmcut_hmax_arbitrary_, minimization);
 
+    if (!found) {
+        // Statistics only: classify the LM-Cut failure with the exact separator. The result never leaves this block
+        if (params_.get<cli_desc::exact_lm_stat, bool>()) {
+            auto _exact_timer = scoped_timer("relax_lm_exact");
+            const auto status = exact_lm_separation_(local_.relax_xstar);
+            switch (status) {
+                case ExactLmStatus::NOT_FOUND:
+                    stats_.counter_inc<"relax_lm_exact_none">();
+                    break;
+                case ExactLmStatus::WEAK:
+                    stats_.counter_inc<"relax_lm_exact_weak">();
+                    break;
+                case ExactLmStatus::FOUND:
+                    stats_.counter_inc<"relax_lm_exact_missed">();
+                    break;
+                case ExactLmStatus::LIMIT:
+                    stats_.counter_inc<"relax_lm_exact_limit">();
+                    break;
+            }
+        }
+    }
+
     hplus_reject_relax_lm_(context, landmarks);
 }

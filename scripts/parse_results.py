@@ -29,6 +29,12 @@ FIELDNAMES = [
     "N_Relax_Calls",  # number of Relaxional callback invocations
     "N_Relax_LM",  # LM cuts added
     "N_Relax_Sec",  # SEC cuts added
+    # --- Exact fractional landmark statistics (--exact-lm-stat true with an LM-Cut --relax-cuts, else empty) ---
+    # Outcome of the exact MIP separator on the LM-Cut separator calls that found no violated landmark
+    "N_Relax_Exact_None",  # no violated landmark exists
+    "N_Relax_Exact_Weak",  # best violated landmark has x*(L) in [1 - lm_relax_violation, 1)
+    "N_Relax_Exact_Missed",  # a landmark with x*(L) < 1 - lm_relax_violation exists: LM-Cut failure
+    "N_Relax_Exact_Limit",  # exact MIP did not finish
     # --- Cut sizes (mean number of non-zeros, from Gauge table) ---
     "Cand_LM_Size_Mean",
     "Relax_LM_Size_Mean",
@@ -54,6 +60,7 @@ FIELDNAMES = [
     "Relax_CB_Time",  # Relaxional callback total
     "Relax_LM_Sep_Time",
     "Relax_Sec_Sep_Time",
+    "Relax_LM_Exact_Time",  # exact MIP separator (statistics only, included in Relax_LM_Sep_Time)
     "Cand_CB_Time",  # candidate callback total
     "Cand_LM_Sep_Time",
     "Cand_Sec_Sep_Time",
@@ -77,6 +84,10 @@ DEFAULT_ROW = {
     "N_Relax_Calls": None,
     "N_Relax_LM": None,
     "N_Relax_Sec": None,
+    "N_Relax_Exact_None": None,
+    "N_Relax_Exact_Weak": None,
+    "N_Relax_Exact_Missed": None,
+    "N_Relax_Exact_Limit": None,
     "Cand_LM_Size_Mean": None,
     "Relax_LM_Size_Mean": None,
     "LM_Cut_N_Landmarks": None,
@@ -97,6 +108,7 @@ DEFAULT_ROW = {
     "Relax_CB_Time": None,
     "Relax_LM_Sep_Time": None,
     "Relax_Sec_Sep_Time": None,
+    "Relax_LM_Exact_Time": None,
     "Cand_CB_Time": None,
     "Cand_LM_Sep_Time": None,
     "Cand_Sec_Sep_Time": None,
@@ -250,6 +262,18 @@ def parse_log(filepath):
     row["N_Relax_LM"] = counters.get("relax_lm", 0)
     row["N_Relax_Sec"] = counters.get("relax_sec", 0)
 
+    # --- Exact fractional landmark statistics (Counter table): empty when not collected ---
+    exact_lm_stat = (
+        re.search(r"^exact-lm-stat\s+bool\s+true", content, re.MULTILINE) is not None
+        and re.search(r'^relax-cuts\s+string\s+"lmcut', content, re.MULTILINE)
+        is not None
+    )
+    if exact_lm_stat:
+        for outcome in ("none", "weak", "missed", "limit"):
+            row[f"N_Relax_Exact_{outcome.capitalize()}"] = counters.get(
+                f"relax_lm_exact_{outcome}", 0
+            )
+
     # --- Cut sizes (Gauge table, mean number of non-zeros per cut) ---
     row["Cand_LM_Size_Mean"] = gauges.get("cand_lm_size", None)
     row["Relax_LM_Size_Mean"] = gauges.get("relax_lm_size", None)
@@ -297,6 +321,7 @@ def parse_log(filepath):
     row["Relax_CB_Time"] = t("relax_callback")
     row["Relax_LM_Sep_Time"] = t("relax_lm_sep")
     row["Relax_Sec_Sep_Time"] = t("relax_sec_sep")
+    row["Relax_LM_Exact_Time"] = t("relax_lm_exact") if exact_lm_stat else None
     row["Cand_CB_Time"] = t("cand_callback")
     row["Cand_LM_Sep_Time"] = t("cand_lm_sep")
     row["Cand_Sec_Sep_Time"] = t("cand_sec_sep")

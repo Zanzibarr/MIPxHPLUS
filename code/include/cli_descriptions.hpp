@@ -30,6 +30,7 @@ inline constexpr CTString primal_heur = "primal-heur";
 inline constexpr CTString cand_cuts = "cand-cuts";
 inline constexpr CTString relax_cuts = "relax-cuts";
 inline constexpr CTString root_max_iter = "root-iter";
+inline constexpr CTString exact_lm_stat = "exact-lm-stat";
 inline constexpr CTString testing = "testing";
 
 // --- Defaults ---
@@ -37,6 +38,7 @@ inline constexpr CTString testing = "testing";
 constexpr bool def_debug_enabled = false;
 constexpr std::string def_sol_file = "0";
 constexpr bool def_testing = false;
+constexpr bool def_exact_lm_stat = false;
 
 // Execution parameters
 constexpr int def_time_limit_s = 60;
@@ -103,6 +105,9 @@ inline constexpr std::string_view relax_cuts_help =
     "Minimal Max-Flow Landmarks, lmcut: LM-Cut separator, lmcut-g/-c: Minimal LM-Cut";
 inline constexpr std::string_view root_max_iter_help =
     "Upper limit on the number of callbacks the root cut-loop is allowed to do before starting to branch; -1 means no limit.";
+inline constexpr std::string_view exact_lm_stat_help =
+    "Statistics only: when the LM-Cut fractional separator (--relax-cuts lmcut/lmcut-g/lmcut-c) finds no violated landmark, run the exact MIP "
+    "separator on the same point and count the outcome (never adds cuts; no effect with other --relax-cuts)";
 inline constexpr std::string_view testing_help = "Testing flag for development";
 
 // ── Allowed values ──

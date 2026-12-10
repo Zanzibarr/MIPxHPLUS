@@ -226,6 +226,8 @@ inline auto parse_cli(const int argc, char** argv, Logger& logger) -> ParameterR
         .default_val(cli_desc::def_root_max_iter)
         .min(-1);
 
+    parser.add<cli_desc::exact_lm_stat, bool>().description(cli_desc::exact_lm_stat_help).default_val(cli_desc::def_exact_lm_stat);
+
     // Testing
     parser.add<cli_desc::testing, bool>().description(cli_desc::testing_help).default_val(cli_desc::def_testing);
 

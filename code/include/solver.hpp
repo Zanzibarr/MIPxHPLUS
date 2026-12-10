@@ -38,6 +38,21 @@ struct Instance {
     BinarySet goal;
 };
 
+// Own CPLEX environment and problem of the exact fractional landmark detection MIP (statistics only)
+struct ExactLmModel {
+    CPXENVptr env{nullptr};
+    CPXLPptr lp{nullptr};
+    ExactLmModel() = default;
+    ExactLmModel(const ExactLmModel&) = delete;
+    auto operator=(const ExactLmModel&) -> ExactLmModel& = delete;
+    ~ExactLmModel() {
+        if (env != nullptr) {
+            if (lp != nullptr) CPXfreeprob(env, &lp);
+            CPXcloseCPLEX(&env);
+        }
+    }
+};
+
 class Solver {
    public:
     Solver(const ParameterRegistry& params, Logger& logger) : params_(params), logger_(logger) { global_.using_cplex = false; };
@@ -216,6 +231,12 @@ class Solver {
     void hplus_reject_relax_sec_(CPXCALLBACKCONTEXTptr context, const std::vector<std::vector<unsigned int>>& cycles);
     void hplus_reject_relax_lm_(CPXCALLBACKCONTEXTptr context, const std::vector<std::vector<unsigned int>>& landmarks);
 
+    // Exact fractional landmark separator (MIP of v2.3.0), statistics only: it never posts a cut
+    // WEAK: violated, but below the lm_relax_violation threshold LM-Cut uses to accept a cut
+    enum class ExactLmStatus : std::uint8_t { NOT_FOUND, WEAK, FOUND, LIMIT };
+    [[nodiscard]]
+    auto exact_lm_separation_(const std::vector<double>& actions_weights) -> ExactLmStatus;
+
     void hplus_cplex_gather_info_();
     void hplus_parse_cplex_status_();
     void hplus_get_cplex_solution_();
@@ -325,6 +346,9 @@ class Solver {
         std::vector<double> relax_xstar;              // Fractional point x^\ast
         std::unordered_set<int> relax_visited_nodes;  // Nodes (except root) already visited by this thread in the current restart
         int relax_visited_restart;                    // CPLEX restart relax_visited_nodes refers to (zero-initialized: local_ is static)
+
+        // Exact fractional landmark detection MIP (statistics only), built lazily once per thread
+        ExactLmModel exact_lm;
     };
     // ATTENTION: This data structure is shared for ALL SOLVER INSTANCES in the same thread.. if only one Solver instance is ever used concurrently,
     // then this just means that each thread has its own data and no problem occurs
