@@ -23,7 +23,7 @@ import sys
 if len(sys.argv) != 2:
     sys.exit(__doc__)
 
-rates = {"Fail_Rate": [], "Fail_Rate_All": []}
+rates = {"Fail_Rate": [], "Fail_Rate_All": [], "Success_Rate": []}
 with open(sys.argv[1], newline="") as f:
     for row in csv.DictReader(f):
         if row["Status"] != "0" or row.get("N_Relax_Exact_None", "") == "":
@@ -32,10 +32,18 @@ with open(sys.argv[1], newline="") as f:
             int(row[f"N_Relax_Exact_{o}"]) for o in ("None", "Weak", "Missed", "Limit")
         )
         found = int(row["N_Relax_Calls"]) - (none + weak + missed + limit)
+
         if found + missed > 0:
             rates["Fail_Rate"].append(missed / (found + missed))
         if found + missed + weak > 0:
             rates["Fail_Rate_All"].append((missed + weak) / (found + missed + weak))
+        if (int(row["N_Relax_Calls"]) - (none + limit + weak)) != 0:
+            rates["Success_Rate"].append(
+                found / (int(row["N_Relax_Calls"]) - (none + limit + weak))
+            )
+        else:
+            assert found == 0
+            rates["Success_Rate"].append(1)
 
 for name, vals in rates.items():
     mean = f"{sum(vals) / len(vals):.2%}" if vals else "-"
